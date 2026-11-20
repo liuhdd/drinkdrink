@@ -8,6 +8,7 @@ import type { ExternalValue, WorkerEnv, LedgerDatabase, DatabaseRow, Snapshot, L
 import { field } from '../shared/values.ts';
 import { restoreLedger } from '../shared/persistence.ts';
 import { RETENTION_MS, retainLedger, prepareLedger } from './retention.ts';
+import { guandanRoomsApi, cleanupGuandanRooms } from './guandan-rooms.ts';
 import { charadesApi } from './charades.ts';
 
 const json = (value: object, status: number): Response => Response.json(value, { status, headers: { 'Cache-Control': 'private, no-store', 'Vary': 'X-Device-ID' } });
@@ -50,7 +51,7 @@ function decodeStored(row: DatabaseRow) {
 
 const responseData = (row: DatabaseRow | null): Snapshot => row ? { ledger: restoreLedger(decodeStored(row).ledger), revision: row.revision, generation: row.generation } : empty();
 
-export async function cleanupExpired(rawDatabase: LedgerDatabase, now: number): Promise<void> {
+async function cleanupExpiredLedgers(rawDatabase: LedgerDatabase, now: number): Promise<void> {
   const db = diagnosticDatabase(rawDatabase);
   await db.prepare('DELETE FROM device_ledgers WHERE updated_at < ?').bind(now - RETENTION_MS).run();
   // 使用索引和有界批次，使定时任务符合 Worker 限制。 Indexed, bounded batches keep scheduled work within Worker limits.
@@ -62,11 +63,20 @@ export async function cleanupExpired(rawDatabase: LedgerDatabase, now: number): 
   }
 }
 
+export async function cleanupExpired(rawDatabase: LedgerDatabase, now: number): Promise<void> {
+  // 独立执行两项清理，等待二者结束后再报告失败。 Run each cleanup independently and report failures after both finish.
+  const failures = (await Promise.allSettled([cleanupExpiredLedgers(rawDatabase, now), cleanupGuandanRooms(rawDatabase, now)]))
+    .filter(result => result.status === 'rejected').map(result => result.reason);
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, '过期账本和掼蛋房间清理均失败');
+}
+
 export default {
   async scheduled(event: { scheduledTime: number }, env: WorkerEnv) { await cleanupExpired(env.DB, event.scheduledTime); },
   async fetch(request: Request, env: WorkerEnv) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (url.pathname.startsWith('/api/guandan/rooms')) return guandanRoomsApi(request, env.DB);
     if (url.pathname === '/api/charades' || url.pathname === '/api/charades/next') return charadesApi(request, env.DB);
     if (url.pathname !== '/api/ledger') return rejected(request, 'HTTP', `接口不存在：${url.pathname}`, 404);
     if (!['GET', 'PUT'].includes(request.method)) return rejected(request, 'HTTP', `不支持请求方法 ${request.method}，请使用 GET 或 PUT`, 405);
