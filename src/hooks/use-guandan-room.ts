@@ -41,6 +41,11 @@ export function useGuandanRoom() {
     catch (caught) {
       stopped.current = true;
       let message = caught instanceof Error ? caught.message : String(caught);
+      if (caught instanceof Error && 'code' in caught && caught.code === 'NAME_TAKEN') {
+        stopped.current = false;
+        if (mounted.current) setNotice(message);
+        return;
+      }
       if (caught instanceof Error && roomErrorStatus(caught) === 409) {
         try { await load(); message += ' 已读取最新牌桌，请重新选择操作。'; }
         catch (refreshError) { message += `；恢复读取失败：${refreshError instanceof Error ? refreshError.message : String(refreshError)}`; }

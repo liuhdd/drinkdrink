@@ -51,8 +51,7 @@ function decodeStored(row: DatabaseRow) {
 
 const responseData = (row: DatabaseRow | null): Snapshot => row ? { ledger: restoreLedger(decodeStored(row).ledger), revision: row.revision, generation: row.generation } : empty();
 
-export async function cleanupExpired(rawDatabase: LedgerDatabase, now: number): Promise<void> {
-  await cleanupGuandanRooms(rawDatabase, now);
+async function cleanupExpiredLedgers(rawDatabase: LedgerDatabase, now: number): Promise<void> {
   const db = diagnosticDatabase(rawDatabase);
   await db.prepare('DELETE FROM device_ledgers WHERE updated_at < ?').bind(now - RETENTION_MS).run();
   // 使用索引和有界批次，使定时任务符合 Worker 限制。 Indexed, bounded batches keep scheduled work within Worker limits.
@@ -62,6 +61,14 @@ export async function cleanupExpired(rawDatabase: LedgerDatabase, now: number): 
     if (!results.length) break;
     for (const row of results) await pruneRow(db, rowInput(row, sql, [now]), now);
   }
+}
+
+export async function cleanupExpired(rawDatabase: LedgerDatabase, now: number): Promise<void> {
+  // 独立执行两项清理，等待二者结束后再报告失败。 Run each cleanup independently and report failures after both finish.
+  const failures = (await Promise.allSettled([cleanupExpiredLedgers(rawDatabase, now), cleanupGuandanRooms(rawDatabase, now)]))
+    .filter(result => result.status === 'rejected').map(result => result.reason);
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, '过期账本和掼蛋房间清理均失败');
 }
 
 export default {

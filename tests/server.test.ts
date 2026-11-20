@@ -133,6 +133,16 @@ test('定时清理真实删除闲置设备；活跃设备也清理过期酒局�
   assert.equal(field(db.prepare('SELECT updated_at FROM device_ledgers WHERE device_id = ?').get(id), 'updated_at'), updatedAt);
 });
 
+test('房间清理失败仍清除过期账本并报告失败', async t => {
+  const { request, db, env } = setup(t);
+  const now = Date.now(), id = crypto.randomUUID();
+  await readSnapshot(await request(id, 'PUT', { ledger: emptyLedger(now), revision: 0, generation: null }));
+  db.prepare('UPDATE device_ledgers SET updated_at = ? WHERE device_id = ?').run(now - RETENTION_MS - 1, id);
+  db.exec('DROP TABLE guandan_rooms');
+  await assert.rejects(worker.scheduled({ scheduledTime: now }, env), Error);
+  assert.equal(db.prepare('SELECT 1 FROM device_ledgers WHERE device_id = ?').get(id), undefined);
+});
+
 test('读写也执行过期清理，修改其他酒友不会无限续期被移除的成员', async t => {
   const { request, db } = setup(t);
   const id = crypto.randomUUID();

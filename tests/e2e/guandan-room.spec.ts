@@ -30,7 +30,12 @@ test('两台独立设备通过邀请加入真实房间，仅显示本人手牌�
   await guest.goto(invitation);
   await expect(guest.locator('#guandan-room-join-name')).toBeVisible();
   expect(new URL(guest.url()).hash).toBe('');
+  await guest.locator('#guandan-room-join-name').fill('房主');
+  await guest.locator('#guandan-room-join').click();
+  await expect(guest.locator('#guandan-room-notice')).toContainText('请换一个');
+  await expect(guest.locator('#guandan-room-reconnect')).toHaveCount(0);
   await guest.locator('#guandan-room-join-name').fill('朋友');
+  await expect(guest.locator('#guandan-room-join')).toBeEnabled();
   await guest.locator('#guandan-room-join').click();
   await expect(guest.locator('#guandan-room-lobby')).toBeVisible();
   await expect(page.locator('#guandan-room-lobby-seat-1')).toContainText('朋友');
