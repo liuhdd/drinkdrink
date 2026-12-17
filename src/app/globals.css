@@ -1,8 +1,7 @@
 /* Hallmark · v2.0.0 · genre: playful · scope: app · shape: app screen
  * surface: absolute white cards, cream canvas
  * theme: brand (cream and orange) · redesign: polish · built: the project
- * signature: a shared ledger, continuous rows and a separate action tray
- * critique: floating cards compete with the pending counts; use rules and one selected row.
+ * signature: responsive cards with a dedicated action tray
  * 中文：保留品牌、插画和操作，只精修界面。 English: preserve brand, artwork and wiring; refine the surface.
  */
 /* Hallmark · waive 7b · existing cream and orange brand with white cards · preserve the project card surface and high contrast action text */
@@ -125,13 +124,53 @@
   input, textarea { caret-color: var(--primary); }
   * { scrollbar-color: var(--input) transparent; scrollbar-width: thin; }
 }
-/* 连续账本行替代重复浮动卡片；选中态使用细边与底色。 Continuous ledger rows replace floating cards; a rule and tint mark selection. */
-.ledger-list, .ranking-list { border-block: 1px solid var(--border); }
-.ledger-row, .ranking-row { border-bottom: 1px solid var(--border); background: transparent; }
-.ledger-row:last-child, .ranking-row:last-child { border-bottom: 0; }
-.ledger-row { border-inline-start: 3px solid transparent; }
-.ledger-row:not(.is-selected):hover { background: var(--accent); }
-.ledger-row.is-selected { border-inline-start-color: var(--primary); background: var(--secondary); }
+/* 等宽、随内容变化的卡片列；没有脚本时仍按正常网格展示。 Equal-width, content-sized cards fall back to a regular grid without script. */
+.surface-card { min-width: 0; border: 1px solid var(--border); border-radius: var(--appearance-radius-lg); box-shadow: var(--shadow-card); }
+.card-control {
+  transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out;
+}
+@media (hover: hover) {
+  .card-control:hover { border-color: var(--input); box-shadow: 0 5px 16px -8px color-mix(in srgb, var(--foreground) 23%, transparent); }
+}
+.card-control[aria-pressed="true"] {
+  border-color: var(--primary);
+  box-shadow: inset 3px 0 var(--primary);
+}
+.card-flow-frame { container-type: inline-size; }
+.card-flow {
+  --card-columns: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--card-columns), minmax(0, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+.card-flow[data-packed] { grid-auto-rows: 4px; row-gap: 0; }
+.card-flow > * { min-width: 0; }
+@container (min-width: 288px) {
+  .card-flow--tools { --card-columns: 2; }
+}
+@container (min-width: 440px) {
+  .card-flow--members { --card-columns: 2; }
+}
+@container (min-width: 540px) {
+  .card-flow--history { --card-columns: 2; }
+}
+@container (min-width: 835px) {
+  .card-flow--history { --card-columns: 3; }
+}
+.tool-card-image { height: clamp(5.2rem, 16vw, 10rem); padding: 0.55rem; }
+@container (min-width: 520px) {
+  #tool-dice .tool-card-image { height: 12rem; }
+  #tool-charades .tool-card-image { height: 10rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* 只淡入页面与游戏标题，不改变固定操作条的定位容器。 Fade views and game headers without moving fixed controls. */
+  .app-view, #dice-title, #charades-title { animation: view-enter 180ms ease-out; }
+}
+@keyframes view-enter { from { opacity: 0; } to { opacity: 1; } }
+.ranking-list { border-block: 1px solid var(--border); }
+.ranking-row { border-bottom: 1px solid var(--border); background: transparent; }
+.ranking-row:last-child { border-bottom: 0; }
 .ranking-row.is-leading { background: var(--accent); }
 #app-header { border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
 #member-controls [data-avatar] { width: 2rem; height: 2rem; }
