@@ -118,9 +118,9 @@ test('外观设置在真实浏览器立即应用、分区覆盖并持久保存�
     if (new URL(request.url()).pathname === '/api/ledger' && request.method() !== 'GET') ledgerWrites.push(request.method());
   });
   const member = page.locator('#members-grid [data-select-member]').first();
+  const cardSurface = page.locator('#members-grid [data-select-member]').nth(1);
   const id = await member.getAttribute('data-select-member');
   if (!id) throw new Error('体验酒局缺少可选成员标识');
-  const list = page.locator('#members-grid');
 
   await openAppearance(page);
   await expect(page.locator('#appearance-page')).toHaveValue('global');
@@ -140,9 +140,9 @@ test('外观设置在真实浏览器立即应用、分区覆盖并持久保存�
   expect(customized.regions).toEqual({});
   await leaveAppearance(page);
   await expect(member).toHaveCSS('font-size', '20px');
-  await expect(list).toHaveCSS('border-top-left-radius', '21px');
-  await expect(list).toHaveCSS('background-color', /\/ 0\.7\)$/);
-  await expect(list).toHaveCSS('backdrop-filter', 'blur(12px)');
+  await expect(member).toHaveCSS('border-top-left-radius', '21px');
+  await expect(member).toHaveCSS('background-color', /\/ 0\.7\)$/);
+  await expect(member).toHaveCSS('backdrop-filter', 'blur(12px)');
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(243, 247, 252)');
   await member.click();
   await expect(page.locator('#drink-button')).toHaveCSS('background-color', 'rgb(106, 61, 194)');
@@ -174,19 +174,19 @@ test('外观设置在真实浏览器立即应用、分区覆盖并持久保存�
   await page.locator('#appearance-color-accent-hex').fill('#24734e');
   await leaveAppearance(page);
   await expect(member).toHaveCSS('font-size', '24px');
-  await expect(list).toHaveCSS('border-top-left-radius', '7px');
-  await expect(list).toHaveCSS('background-color', /\/ 0\.4\)$/);
-  await expect(list).toHaveCSS('backdrop-filter', 'blur(4px)');
+  await expect(cardSurface).toHaveCSS('border-top-left-radius', '7px');
+  await expect(cardSurface).toHaveCSS('background-color', /\/ 0\.4\)$/);
+  await expect(cardSurface).toHaveCSS('backdrop-filter', 'blur(4px)');
   await expect(page.locator('#drink-button')).toHaveCSS('background-color', 'rgb(106, 61, 194)');
   await page.locator('#mobile-ranking').click();
   await expect(page.locator('#ranking-view [data-appearance-region="ranking"]')).toHaveCSS('font-size', '20px');
   await page.locator('#mobile-history').click();
-  await expect(page.locator('#history-panel')).toHaveCSS('border-top-left-radius', '21px');
-  await expect(page.locator('#history-panel')).toHaveCSS('backdrop-filter', 'blur(12px)');
+  await expect(page.locator('#history-list > p')).toHaveCSS('border-top-left-radius', '21px');
+  await expect(page.locator('#history-list > p')).toHaveCSS('backdrop-filter', 'blur(12px)');
   const beforeReload = await storedAppearance(page);
   await page.reload();
   await expect(member).toHaveCSS('font-size', '24px');
-  await expect(list).toHaveCSS('border-top-left-radius', '7px');
+  await expect(cardSurface).toHaveCSS('border-top-left-radius', '7px');
   expect(await storedAppearance(page)).toEqual(beforeReload);
 
   await openAppearance(page);
@@ -198,15 +198,15 @@ test('外观设置在真实浏览器立即应用、分区覆盖并持久保存�
   expect((await storedAppearance(page)).regions).toEqual({});
   await leaveAppearance(page);
   await expect(member).toHaveCSS('font-size', '20px');
-  await expect(list).toHaveCSS('border-top-left-radius', '21px');
+  await expect(member).toHaveCSS('border-top-left-radius', '21px');
 
   await openAppearance(page);
   await page.locator('#appearance-reset-all').click();
   expect(await storedAppearance(page)).toEqual(DEFAULT_APPEARANCE);
   await leaveAppearance(page);
   await expect(member).toHaveCSS('font-size', '16px');
-  await expect(list).toHaveCSS('border-top-left-radius', '14px');
-  await expect(list).toHaveCSS('backdrop-filter', 'none');
+  await expect(cardSurface).toHaveCSS('border-top-left-radius', '14px');
+  await expect(cardSurface).toHaveCSS('backdrop-filter', 'none');
   await member.click();
   await expect(page.locator('#drink-button')).toHaveCSS('height', '48px');
   await expect(page.locator('#drink-button')).toHaveCSS('background-color', 'rgb(187, 66, 0)');
