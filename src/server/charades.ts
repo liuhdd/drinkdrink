@@ -1,6 +1,6 @@
 import type { ExternalValue, LedgerDatabase, SqlParameter } from '../shared/types.ts';
 import type { CharadesNextRequest, CharadesSnapshot } from '../shared/charades.ts';
-import { charadesNextRequestInput } from '../shared/charades.ts';
+import { charadesNextRequestInput, isCharadesMatchCategory } from '../shared/charades.ts';
 import { context, errorBody, isProblem, parseJson, problem, type Problem, type ProblemCode, type RequestDetails } from '../shared/errors.ts';
 import { failureLog } from '../shared/logging.ts';
 import { arrayInput, integerInput, required, textInput, uuidInput, invalid } from '../shared/validation.ts';
@@ -43,13 +43,28 @@ function randomIndex(limit: number): number {
   return value % limit;
 }
 
-function shuffledOrder(previousId: string | null): readonly string[] {
-  const order = CHARADES_QUESTIONS.map(question => question.id);
+function shuffle<T>(items: readonly T[]): T[] {
+  const order = [...items];
   for (let index = order.length - 1; index > 0; index--) {
     const other = randomIndex(index + 1), value = at(order, index);
     order[index] = at(order, other);
     order[other] = value;
   }
+  return order;
+}
+
+export function charadesMatchDeckApi(request: Request): Response {
+  if (request.method !== 'GET') return rejected(request, 'HTTP', '请使用 GET 加载限时题包', 405);
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return rejected(request, 'HTTP', '请在本站使用工具', 403);
+  const category = new URL(request.url).searchParams.get('category');
+  if (!isCharadesMatchCategory(category)) return rejected(request, 'VALIDATION', '请选择热梗、成语或动作题包', 400);
+  const questions = shuffle(CHARADES_QUESTIONS.filter(question => question.category === category)).map(({ id, text, category }) => ({ id, text, category }));
+  if (questions.length < 2) return rejected(request, 'INTERNAL', '所选题包没有足够的题目', 500);
+  return json({ questions }, 200);
+}
+
+function shuffledOrder(previousId: string | null): readonly string[] {
+  const order = shuffle(CHARADES_QUESTIONS.map(question => question.id));
   // 新一轮首题与上一轮末题错开；其余题目仍各出现一次。 Avoid repeating the last prompt at the round boundary; every prompt still appears once.
   if (order.length > 1 && previousId !== null && at(order, 0) === previousId) {
     const other = randomIndex(order.length - 1) + 1;
