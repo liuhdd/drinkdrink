@@ -137,3 +137,45 @@ test('同设备多页冲突保留原题，重新连接同步服务端当前题�
   await expect(second.locator('#charades-progress')).toHaveAttribute('data-drawn', '3');
   expect(errors).toEqual([]);
 });
+
+test('单手机限时对抗：进场选题，两队独立计时，结算后不改变自由猜词与账本', async ({ page }) => {
+  const writes: string[] = [];
+  await page.clock.install();
+  await page.goto('/');
+  await openCharades(page);
+  const classic = await questionId(page);
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(request.url());
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.locator('#charades-match-open').click();
+  await page.locator('#charades-pack-1').click();
+  const ready = page.waitForResponse(response => new URL(response.url()).pathname === '/api/charades/match-deck');
+  await page.locator('#charades-match-prepare').click();
+  expect((await ready).ok()).toBe(true);
+  await expect(page.locator('#charades-match-question')).toHaveCount(0);
+  await page.locator('#charades-match-turn').click();
+  const prompt = page.locator('#charades-match-question');
+  await expect(prompt).toHaveAttribute('data-question-id', /\S+/);
+  const first = await prompt.getAttribute('data-question-id');
+  await expect(page.locator('#charades-match-correct')).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.locator('#charades-match-correct').click();
+  await expect(prompt).not.toHaveAttribute('data-question-id', first ?? '');
+  await page.locator('#charades-match-skip').click();
+  await expect(page.locator('#charades-match-score-0')).toHaveText('1');
+  await page.clock.fastForward(61_000);
+  await expect(prompt).toHaveCount(0);
+  await expect(page.locator('#charades-match-turn')).toBeVisible();
+  await page.locator('#charades-match-turn').click();
+  await expect(prompt).toHaveAttribute('data-question-id', /\S+/);
+  await expect(prompt).not.toHaveAttribute('data-question-id', first ?? '');
+  await page.clock.fastForward(61_000);
+  await expect(page.locator('#charades-match-result')).toBeVisible();
+  await expect(page.locator('#charades-match-score-1')).toHaveText('0');
+  await page.locator('#charades-match-rematch').click();
+  await expect(page.locator('#charades-match-prepare')).toBeVisible();
+  await page.locator('#charades-match-exit').click();
+  await expect(page.locator('#charades-question')).toHaveAttribute('data-question-id', classic);
+  expect(writes).toEqual([]);
+});

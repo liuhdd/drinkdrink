@@ -1,4 +1,4 @@
-import { decodeCharadesSnapshot, type CharadesNextRequest, type CharadesSnapshot } from '../shared/charades.ts';
+import { decodeCharadesMatchDeck, decodeCharadesSnapshot, type CharadesMatchCategory, type CharadesPrompt, type CharadesNextRequest, type CharadesSnapshot } from '../shared/charades.ts';
 import { context, isProblemCode, parseJson, problem } from '../shared/errors.ts';
 import { retryableHttpError, retryOperation } from '../shared/retry.ts';
 import { field } from '../shared/values.ts';
@@ -64,4 +64,22 @@ export function createCharadesClient({ storage: suppliedStorage, fetch: request,
     load: () => call('/api/charades', 'GET', null),
     next: current => call('/api/charades/next', 'POST', { revision: current.revision, generation: current.generation }),
   };
+}
+
+export async function loadCharadesMatchDeck(category: CharadesMatchCategory, signal: AbortSignal): Promise<readonly CharadesPrompt[]> {
+  const url = '/api/charades/match-deck?' + new URLSearchParams({ category });
+  const response = await retryOperation('charades match deck', async () => {
+    signal.throwIfAborted();
+    let result: Response;
+    try {
+      result = await fetch(url, { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
+    } catch (caught) {
+      signal.throwIfAborted();
+      const cause = caught instanceof Error ? caught : new Error(String(caught), { cause: caught });
+      throw problem('NETWORK', `无法加载限时题包（GET ${url}）：${cause.message}`, context('load charades match deck', null), cause);
+    }
+    if (!result.ok) throw problem('HTTP', `加载限时题包失败（GET ${url}，HTTP ${result.status}）`, { ...context('load charades match deck', null), status: result.status }, undefined);
+    return result;
+  }, retryableHttpError);
+  return decodeCharadesMatchDeck(parseJson(await response.text(), 'decode charades match deck'), category);
 }
