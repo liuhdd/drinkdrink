@@ -118,3 +118,7 @@ npm run test:e2e
 `npm run test:e2e` 使用本机 Google Chrome，启动静态构建产物及独立临时 SQLite，验证完整记账、撤销、归档、PNG 下载、跨页冲突与设备隔离。运行前需安装 Google Chrome 并完成 `npm run build`。生产产物可通过 `npm run preview` 在 `http://127.0.0.1:4173/` 预览（也支持 `PORT` 和 `LEDGER_DATA_DIR`）。
 
 `npm run build` 生成 `dist/client`、`dist/server` 和部署元数据，保留已部署的 `0000` 数据库迁移，新增 `device_ledgers` 表及清理索引。`.openai/hosting.json` 绑定 D1 `DB`，Worker 配置每小时整点执行 `scheduled`。线上使用 Sites 现有公开访问权限，不需要登录。
+
+## 面对面对战（联机底座开发版）
+
+工具列表新增「面对面对战」纯网页入口。通用房间支持在线单向扫码，WebRTC 本机候选直连优先，失败可通过现有公网服务中转；提前缓存联机页后，可完全离线建房并双向交换配对码。不需要 App 或蓝牙。此阶段只有通讯测试，不替代原掼蛋扫码房或账本。见 [使用方式、连接契约与验收](docs/party/README.md)；线上部署须先应用新迁移。

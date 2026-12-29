@@ -19,6 +19,7 @@
 - 你比划我猜界面、React 连接器和 HTTP 连接器分别在 `src/components/charades-tool.tsx`、`src/hooks/use-charades.ts`、`src/client/charades.ts`；共享协议在 `src/shared/charades.ts`。题库与来源仅放在 `src/server/charades-questions.ts`，不导入浏览器模块。`src/server/charades.ts` 提供 `/api/charades` 与 `/api/charades/next`，独立 `device_charades` 表持久化设备出题进度，不随账本保留期或新酒局重置。下一题沿用设备标识、请求标识与原子版本检查；读取恢复当前题，不推进题目。
 - 掼蛋入口在 `src/components/guandan-tool.tsx`，本机练习界面在 `src/components/guandan-practice.tsx`，浏览器生命周期在 `src/hooks/use-guandan.ts`；规则、牌型与严格记录解析在 `src/shared/guandan*.ts`。`src/client/guandan-storage.ts` 使用独立本地键保存当前牌局，通过 Web Locks 串行写入并在保存前检查其他页面更新；不写账本 API，与联网组局状态隔离。洗牌随机源显式传入，规则转换为纯函数；离开工具或隐藏页面时停止电脑定时器，读取失败不得自动覆盖记录。
 - 掼蛋扫码组局界面在 `src/components/guandan-room-*.tsx`，连接器在 `src/hooks/use-guandan-room.ts` 与 `src/client/guandan-room*.ts`；协议在 `src/shared/guandan-room.ts`，权威牌局接口在 `src/server/guandan-rooms.ts`。独立 `guandan_rooms` 表固定 24 小时到期，之后一天清理；GET 只读，电脑随写操作推进。邀请凭证与座位凭证分离，二维码本地生成、邀请使用 fragment；只返回本人手牌。房间错误与数据库重试须脱敏，禁止套用会暴露 SQL 参数/完整牌局的账本错误响应。扫码功能须联网同站，不能声称支持离线局域网直连。
+- src/party/ 与 public/party/：独立纯 H5 联机底座，构建后离线可缓存；游戏消息经 PeerLink（WebRTC/公网信箱），房主权威、座位私有视图、epoch/seq 和连接 attempt 隔离，Worker /api/party/ 单独迁移，禁止读写账本。Service Worker 只覆盖 /party/，不缓存 API。协议见 [docs/party/README.md](docs/party/README.md)，联机专项测试 npm run test:e2e -- tests/e2e/party.spec.ts，真实两机验收不得用无候选的回环环境冒充通过。
 - `src/hooks/`：React 浏览器连接器、同步与 WebMCP 生命周期；`src/client/`：存储连接器、客户端操作和总结图片。
 - `src/shared/`：账本类型、成员计数、酒局转换、排行榜和外部数据解析。
 - `src/server/`：Worker API 和数据保留规则。

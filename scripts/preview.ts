@@ -8,7 +8,7 @@ const mime = new Map([['.html', 'text/html'], ['.js', 'text/javascript'], ['.css
 await startLocalServer(Number(process.env.PORT ?? 4173), async (incoming, outgoing) => {
   if (!['GET', 'HEAD'].includes(incoming.method ?? 'GET')) { outgoing.writeHead(405); outgoing.end(); return; }
   const path = decodeURIComponent(new URL(incoming.url ?? '/', 'http://localhost').pathname);
-  const file = resolve(root, path === '/' ? 'index.html' : `.${path}`);
+  const file = resolve(root, path === '/' ? 'index.html' : path === '/party/' ? 'party/index.html' : `.${path}`);
   if (!file.startsWith(root)) { outgoing.writeHead(403); outgoing.end(); return; }
   let data: Buffer;
   try { data = await readFile(file); }

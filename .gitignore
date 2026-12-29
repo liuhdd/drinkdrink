@@ -12,3 +12,7 @@ test-results/
 playwright-report/
 
 .hallmark/
+
+# Generated standalone H5 party client
+public/party/party.js
+public/party/sw.js
