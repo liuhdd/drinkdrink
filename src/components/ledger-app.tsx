@@ -25,6 +25,11 @@ export function LedgerApp() {
   const focusDestination = useRef<string | null>(null);
   const [dialog, setDialog] = useState<LedgerDialogState | null>(null);
   const [view, setView] = useState('ledger');
+  useEffect(() => {
+    // 仅预缓存联机页面；不拦截账本资源或 API。 / Precache only the party page, never ledger or API.
+    if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/party/sw.js', { scope: '/party/' })
+      .catch(() => console.warn({ operation: 'party offline preparation', code: 'CACHE_UNAVAILABLE' }));
+  }, []);
   useEffect(() => { if (new URLSearchParams(window.location.search).get('tool') === 'guandan-room' || new URLSearchParams(window.location.hash.slice(1)).has('guandan-room')) setView('tools'); }, []);
   const [appearanceBackView, setAppearanceBackView] = useState('ledger');
   const [selection, setSelection] = useState<{ memberId: string; startedAt: number } | null>(null);

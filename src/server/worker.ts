@@ -10,6 +10,7 @@ import { restoreLedger } from '../shared/persistence.ts';
 import { RETENTION_MS, retainLedger, prepareLedger } from './retention.ts';
 import { guandanRoomsApi, cleanupGuandanRooms } from './guandan-rooms.ts';
 import { charadesApi, charadesMatchDeckApi } from './charades.ts';
+import { partyApi, cleanupPartyRooms } from './party.ts';
 
 const json = (value: object, status: number): Response => Response.json(value, { status, headers: { 'Cache-Control': 'private, no-store', 'Vary': 'X-Device-ID' } });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -64,11 +65,11 @@ async function cleanupExpiredLedgers(rawDatabase: LedgerDatabase, now: number): 
 }
 
 export async function cleanupExpired(rawDatabase: LedgerDatabase, now: number): Promise<void> {
-  // 独立执行两项清理，等待二者结束后再报告失败。 Run each cleanup independently and report failures after both finish.
-  const failures = (await Promise.allSettled([cleanupExpiredLedgers(rawDatabase, now), cleanupGuandanRooms(rawDatabase, now)]))
+  // 独立执行清理，等待全部结束后再报告失败。 Run cleanups independently and report failures after all finish.
+  const failures = (await Promise.allSettled([cleanupExpiredLedgers(rawDatabase, now), cleanupGuandanRooms(rawDatabase, now), cleanupPartyRooms(rawDatabase, now)]))
     .filter(result => result.status === 'rejected').map(result => result.reason);
   if (failures.length === 1) throw failures[0];
-  if (failures.length > 1) throw new AggregateError(failures, '过期账本和掼蛋房间清理均失败');
+  if (failures.length > 1) throw new AggregateError(failures, '多项过期数据清理失败');
 }
 
 export default {
@@ -76,6 +77,7 @@ export default {
   async fetch(request: Request, env: WorkerEnv) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (url.pathname.startsWith('/api/party/')) return partyApi(request, env.DB);
     if (url.pathname.startsWith('/api/guandan/rooms')) return guandanRoomsApi(request, env.DB);
     if (url.pathname === '/api/charades/match-deck') return charadesMatchDeckApi(request);
     if (url.pathname === '/api/charades' || url.pathname === '/api/charades/next') return charadesApi(request, env.DB);
