@@ -1,3 +1,6 @@
+import {duelGames,duelGame} from './games/index.ts';
+import type {DuelSnapshot} from './games/match.ts';
+import type {Cell} from './games/contract.ts';
 import QRCode from 'qrcode';
 import { GuestSession, HostSession, savedGuest, clearGuest, type SessionEvents } from './session.ts';
 import { inviteURL, pairURL, parsePair, isPartyPath } from './pairing.ts';
@@ -13,6 +16,7 @@ const button=(id:string)=>element<HTMLButtonElement>(id);
 const input=(id:string)=>element<HTMLInputElement|HTMLTextAreaElement>(id);
 let session:HostSession|GuestSession|null=null;
 let busy=false, counter=0, qrValue='', lastRoomEpoch=0;
+let renderedDuel='',lastOpponentOptions='';
 const scanner=new Scanner();
 function error(message:string):void{text('error',message);visible('error',true);}
 function clearError():void{visible('error',false);text('error','');}
@@ -20,7 +24,7 @@ const events:SessionEvents={
   changed:()=>render(),
   message:message=>text('result',message),
   error,
-  closed:()=>{session=null;qrValue='';visible('room',false);visible('invite',false);visible('entry',true);text('status','房间已结束或退出');}
+  closed:()=>{session=null;qrValue='';renderedDuel='';lastOpponentOptions='';visible('room',false);visible('invite',false);visible('entry',true);text('status','房间已结束或退出');}
 };
 
 function setBusy(value:boolean):void{
@@ -45,8 +49,8 @@ function render():void{
   const s=session, host=s instanceof HostSession;
   const seats=host?s.seats:s.state?.seats??[{id:s.seat,name:s.name}];
   const game=host?s.game:s.state?.game??'lobby',epoch=host?s.epoch:s.state?.epoch??0;
-  if(epoch!==lastRoomEpoch){lastRoomEpoch=epoch;text('result','');}
-  text('room-title',game==='lobby'?'房间大厅':game==='network-demo'?'通讯测试':'对战中');
+  if(epoch!==lastRoomEpoch){lastRoomEpoch=epoch;renderedDuel='';text('result','');}
+  text('room-title',game==='lobby'?'房间大厅':game==='network-demo'?'通讯测试':duelGame(game)?.title??'对战中');
   text('count',seats.length+' / 8');
   element('members').replaceChildren(...seats.map(seat=>{
     const row=document.createElement('li'),name=document.createElement('span'),route=document.createElement('span');
@@ -54,10 +58,15 @@ function render():void{
     route.textContent=host?(seat.id==='host'?'本机':s.links.get(seat.id)?.label??'等待连接'):(seat.id==='host'?s.link?.label??'等待连接':seat.id===s.seat?'本机':'房间成员');
     row.append(name,route);return row;
   }));
-  visible('host-actions',host);visible('guest-actions',!host);
+  visible('host-actions',host);visible('guest-actions',!host);visible('network-result',game==='network-demo'||game==='lobby');
+  const duel=host?s.duelView():s.state?.duel??null;
+  renderDuel(duel,host?!!duel?.ready:!!duel?.ready&&s.canCommand());
   if(host){
     text('status',s.mailbox?'在线房间 · 局域网优先':'离线房间 · 不用公网');
     visible('offline-invite',!s.mailbox);
+    visible('game-picker',game==='lobby');visible('rematch',!!duel?.view&&duel.view.winner!==undefined);button('rematch').disabled=busy||!duel?.ready;
+    visible('start-demo',game==='lobby'||game==='network-demo');
+    renderPicker(s);
     button('offline-invite').disabled=busy||s.seats.length>=8||s.pending!==null;
     button('start-demo').disabled=busy||![...s.links.values()].some(link=>link.connected());
     button('back-lobby').disabled=busy||s.game==='lobby';
@@ -68,6 +77,7 @@ function render():void{
     if(s.code)void displayQR(inviteURL(location.origin,s.code),'扫码邀请朋友','房间码：'+s.code.match(/.{1,4}/g)?.join('-')+'，同一个码可供多人加入。',false);
     else if(s.pending)void displayQR(pairURL(location.origin,s.pending),'离线邀请码','让来宾扫描，然后扫描他们的应答码。',true);
     else clearQR();
+    if(duel&&s.code)visible('invite',false);
   }else{
     text('status',s.link?.label??'等待房主');
     if(s.reply)void displayQR(pairURL(location.origin,s.reply),'离线应答码','请让房主在当前页面扫描此码。',false);
@@ -76,6 +86,61 @@ function render():void{
     button('reconnect').disabled=busy||s.link?.connected()===true;visible('reconnect',!!s.mailbox);
   }
 }
+function renderPicker(s:HostSession):void{
+  const select=element<HTMLSelectElement>('opponent');
+  const candidates=s.seats.filter(seat=>seat.id!=='host'&&s.links.get(seat.id)?.connected());
+  const key=JSON.stringify(candidates);
+  if(key!==lastOpponentOptions){
+    const prev=select.value;lastOpponentOptions=key;
+    select.replaceChildren(...(candidates.length?candidates.map(seat=>new Option(seat.name,seat.id)):[new Option('等待朋友加入','')]));
+    if(candidates.some(seat=>seat.id===prev))select.value=prev;
+  }
+  select.disabled=busy||!candidates.length;
+  for(const b of element('game-cards').querySelectorAll('button'))b.disabled=busy||!candidates.length;
+}
+const gameIcons:Record<string,string>={'tic-tac-toe':'× ○',gomoku:'● ○', 'connect-four':'●●●●',reversi:'◐','rock-paper-scissors':'✊ ✌','battleship':'⚓',memory:'✦','number-duel':'12 ?',nim:'● ● ●','dots-boxes':'▣'};
+for(const game of duelGames){
+  const b=document.createElement('button');b.type='button';b.className='game-card';b.dataset.game=game.id;b.disabled=true;
+  const icon=document.createElement('span');icon.className='game-icon';icon.textContent=gameIcons[game.id]??'◇';
+  const title=document.createElement('strong');title.textContent=game.title;
+  const desc=document.createElement('small');desc.textContent=game.description;b.append(icon,title,desc);
+  b.onclick=()=>void action(async()=>{if(session instanceof HostSession)await session.select(game.id,element<HTMLSelectElement>('opponent').value);});
+  element('game-cards').append(b);
+}
+function gameAction(duel:DuelSnapshot,value:string):void{
+  void action(async()=>{
+    if(session instanceof HostSession)await session.hostPlay(duel.revision,value);
+    else if(session instanceof GuestSession)await session.command(JSON.stringify({revision:duel.revision,action:value}));
+  });
+}
+function renderDuel(duel:DuelSnapshot|null,canPlay:boolean):void{
+  visible('duel',!!duel);if(!duel){renderedDuel='';return;}
+  const allow=canPlay&&!busy;
+  const key=JSON.stringify([duel,allow]);
+  if(key===renderedDuel)return;renderedDuel=key;
+  const v=duel.view;
+  element('duel').dataset.revision=String(duel.revision);
+  text('duel-title',v?.title??'双人对战');
+  text('duel-hint',v?.hint??'当前房间已有两位玩家');
+  text('duel-status',v?(duel.ready?v.status:'对手暂时离线，等待恢复'):'你是观战等待成员，房主返回大厅后可选择你。');
+  element('duel-details').replaceChildren(...(v?.details??[]).map(value=>{const p=document.createElement('p');p.textContent=value;return p;}));
+  const makeCell=(cell:Cell,board:boolean)=>{
+    const b=document.createElement('button');b.type='button';b.className=(board?'duel-cell':'duel-choice')+' tone-'+(cell.tone??'muted');b.textContent=cell.label;
+    if(cell.aria)b.setAttribute('aria-label',cell.aria);
+    b.disabled=!allow||cell.action===undefined;
+    if(cell.action!==undefined){b.dataset.action=cell.action;b.onclick=()=>gameAction(duel,cell.action!);}
+    return b;
+  };
+  const board=element('duel-board');board.style.setProperty('--columns',String(v?.columns??1));board.replaceChildren(...(v?.cells??[]).map(c=>makeCell(c,true)));
+  const actions=element('duel-actions');actions.replaceChildren(...(v?.actions??[]).map(c=>makeCell(c,false)));
+  visible('duel-number',!!v?.numberInput);
+  if(v?.numberInput){
+    const field=element<HTMLInputElement>('duel-input');field.min=String(v.numberInput.min);field.max=String(v.numberInput.max);field.disabled=!allow;button('duel-submit').disabled=!allow;button('duel-submit').textContent=v.numberInput.label;
+    if(Number(field.value)<v.numberInput.min||Number(field.value)>v.numberInput.max)field.value='';
+    element<HTMLFormElement>('duel-number').onsubmit=e=>{e.preventDefault();if(allow&&field.checkValidity())gameAction(duel,field.value);};
+  }
+}
+button('rematch').onclick=()=>void action(async()=>{if(session instanceof HostSession&&session.match)await session.select(session.game,session.match.opponent);});
 function nickname():string{return partyName(input('name').value);}
 function enter(s:HostSession|GuestSession):void{session=s;lastRoomEpoch=0;render();}
 function codeFrom(value:string):string{

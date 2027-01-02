@@ -1,3 +1,5 @@
+import {DuelMatch,parseDuelCommand,type DuelSnapshot} from './games/match.ts';
+import {duelGame} from './games/index.ts';
 import { createOnline, inviteCode, joinOnline, Mailbox, PartyApiError, token } from './api.ts';
 import { PeerLink } from './link.ts';
 import { newPeer, offer, answer, description } from './rtc.ts';
@@ -24,6 +26,10 @@ export class HostSession {
   links=new Map<string,PeerLink>();
   private retired=new Map<string,Set<string>>();
   game='lobby';epoch=1;
+  match:DuelMatch|null=null;
+  private matchReady():boolean{return !!this.match&&this.links.get(this.match.opponent)?.connected()===true;}
+  duelView():DuelSnapshot|null{return this.match?.view('host',this.matchReady())??null;}
+  private matchConnectionChanged():void{if(this.match)void this.announce();}
   private nextSeq=new Map<string,number>();
   private viewSeq=0;
   pending:OfferCode|null=null;
@@ -56,8 +62,8 @@ export class HostSession {
   private createLink(seat:string,attempt:string):PeerLink{
     let link:PeerLink;
     link=new PeerLink(seat,attempt,this.mailbox,{
-      changed:()=>{this.events.changed();if(this.links.get(seat)===link&&link.connected())void this.sendSnapshot(link);},
-      receive:wire=>this.receive(seat,link,wire),lost:()=>this.events.changed(),error:err=>this.events.error(err.message)
+      changed:()=>{this.events.changed();if(this.links.get(seat)===link){if(this.match)this.matchConnectionChanged();else if(link.connected())void this.sendSnapshot(link);}},
+      receive:wire=>this.receive(seat,link,wire),lost:()=>{this.events.changed();this.matchConnectionChanged();},error:err=>this.events.error(err.message)
     });
     return link;
   }
@@ -68,7 +74,7 @@ export class HostSession {
       retired.add(previous.attempt);if(retired.size>32){const first=retired.values().next().value;if(first)retired.delete(first);}
       previous.stop();
     }
-    const link=this.createLink(seat,attempt);this.links.set(seat,link);this.events.changed();return link;
+    const link=this.createLink(seat,attempt);this.links.set(seat,link);this.events.changed();this.matchConnectionChanged();return link;
   }
   async signal(signal:PartySignal):Promise<void>{
     if(!this.mailbox||this.stopped||signal.to!=='host'||!this.seats.some(s=>s.id===signal.from))return;
@@ -89,7 +95,7 @@ export class HostSession {
     }else if(signal.kind==='relay'){
       const link=this.links.get(signal.from);if(link?.attempt===signal.attempt)link.receiveRelay(signal.payload);
     }else if(signal.kind==='leave'){
-      const link=this.links.get(signal.from);if(link?.attempt===signal.attempt){link.stop();this.events.changed();}
+      const link=this.links.get(signal.from);if(link?.attempt===signal.attempt){link.stop();this.events.changed();this.matchConnectionChanged();}
     }
   }
   async makeOfflineOffer(seat:string|null):Promise<OfferCode>{
@@ -123,13 +129,18 @@ export class HostSession {
   cancelOffer():void{this.pendingLink?.stop();this.pendingLink=null;this.pending=null;this.events.changed();}
   private async sendSnapshot(link:PeerLink):Promise<void>{
     if(!link.connected())return;
-    try{await link.send({type:'snapshot',state:{game:this.game,epoch:this.epoch,seats:this.seats,nextSeq:this.nextSeq.get(link.seat)??1}});}
+    try{await link.send({type:'snapshot',state:{game:this.game,epoch:this.epoch,seats:this.seats,nextSeq:this.nextSeq.get(link.seat)??1,...(this.match?{duel:this.match.view(link.seat,this.matchReady())}:{})}});}
     catch(error){this.events.error(error instanceof Error?error.message:'快照发送失败');}
   }
   private async announce():Promise<void>{await Promise.all([...this.links.values()].map(link=>this.sendSnapshot(link)));}
-  async select(game:string):Promise<void>{
-    if(!/^[a-z][a-z0-9-]{0,39}$/.test(game))throw new Error('游戏 ID 无效');
+  async select(game:string,opponent?:string):Promise<void>{
+    if(game==='lobby'||game==='network-demo')this.match=null;
+    else {if(!duelGame(game)||!opponent||!this.seats.some(s=>s.id===opponent)||!this.links.get(opponent)?.connected())throw new Error('请选择一位已连接的对手');this.match=new DuelMatch(game,opponent);}
     this.epoch++;this.game=game;this.nextSeq.clear();this.viewSeq=0;this.events.changed();await this.announce();
+  }
+  async hostPlay(revision:number,action:string):Promise<void>{
+    if(!this.match?.play('host',revision,action,this.matchReady()))throw new Error('当前操作无效，请根据最新棋局操作');
+    this.events.changed();await this.announce();
   }
   private receive(seat:string,link:PeerLink,wire:Wire):void{
     if(this.links.get(seat)!==link||wire.type!=='command'||wire.epoch!==this.epoch||this.game==='lobby')return;
@@ -141,6 +152,7 @@ export class HostSession {
       this.events.message('收到 '+(this.seats.find(s=>s.id===seat)?.name??'来宾')+'：'+wire.payload);
       void this.sendView(seat,wire.payload);
     }
+    if(this.match){const command=parseDuelCommand(wire.payload);if(command&&this.match.play(seat,command.revision,command.action,this.matchReady())){this.events.changed();void this.announce();return;}}
     void this.sendSnapshot(link);
   }
   async sendView(seat:string,payload:string):Promise<void>{
@@ -174,6 +186,7 @@ export class GuestSession {
   private awaiting=false;
   private switching=false;
   private pending=false;
+  private synced=false;
   private lastViewSeq=0;
   private readonly events:SessionEvents;
   constructor(id:string,seat:string,name:string,mailbox:Mailbox|null,events:SessionEvents){this.id=id;this.seat=seat;this.name=name;this.mailbox=mailbox;this.events=events;}
@@ -203,7 +216,7 @@ export class GuestSession {
     }catch(error){guest.stop();throw error;}
   }
   private makeLink(attempt:string):PeerLink{
-    this.link?.stop();this.pending=false;this.switching=false;
+    this.link?.stop();this.pending=false;this.synced=false;this.switching=false;
     let link:PeerLink;
     link=new PeerLink('host',attempt,this.mailbox,{
       changed:()=>{if(this.link!==link)return;if(link.connected()&&!this.switching){this.awaiting=false;this.reply=null;this.clearTimeout();}this.events.changed();},
@@ -255,19 +268,21 @@ export class GuestSession {
     if(wire.type==='snapshot'){
       if(!wire.state.seats.some(s=>s.id===this.seat))return;
       if(this.state&&wire.state.epoch<this.state.epoch)return;
+      if(this.state?.epoch===wire.state.epoch&&(wire.state.nextSeq<this.state.nextSeq||(wire.state.duel?.revision??0)<(this.state.duel?.revision??0)))return;
       if(this.state?.epoch!==wire.state.epoch)this.lastViewSeq=0;
-      this.state=wire.state;this.pending=false;this.events.changed();
+      const acknowledged=this.state?.epoch!==wire.state.epoch||!this.state||wire.state.nextSeq>this.state.nextSeq;
+      this.state=wire.state;this.synced=true;if(acknowledged)this.pending=false;this.events.changed();
     }else if(wire.type==='view'&&this.state?.epoch===wire.epoch&&wire.seq>this.lastViewSeq){
       this.lastViewSeq=wire.seq;this.events.message('房主回传：'+wire.payload);
     }
   }
   async command(payload:string):Promise<void>{
-    if(this.switching||this.pending||!this.link?.connected()||!this.state||this.state.game==='lobby')throw new Error('等待房间同步');
+    if(!this.synced||this.switching||this.pending||!this.link?.connected()||!this.state||this.state.game==='lobby')throw new Error('等待房间同步');
     this.pending=true;this.events.changed();
     try{await this.link.send({type:'command',epoch:this.state.epoch,seq:this.state.nextSeq,payload});}
     catch(error){this.pending=false;this.events.changed();throw error;}
   }
-  canCommand():boolean{return !this.switching&&!this.pending&&!!this.link?.connected()&&!!this.state&&this.state.game!=='lobby';}
+  canCommand():boolean{return this.synced&&!this.switching&&!this.pending&&!!this.link?.connected()&&!!this.state&&this.state.game!=='lobby';}
   leave():void{
     if(this.mailbox&&this.link)void this.mailbox.send('host',this.link.attempt,'leave','').catch(()=>{});
     this.stop();
